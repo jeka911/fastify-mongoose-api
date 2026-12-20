@@ -302,7 +302,9 @@ const assignDataToDocPostForReplace = (schema, doc, data) => {
     schema.eachPath(pathname => {
         if (data[pathname] !== undefined) {
             if (pathname.includes('.')) {
-                // nested document
+                // dotted path in the payload (e.g. 'biography.description'):
+                // navigate/create intermediate plain objects and assign the
+                // leaf value
                 const keys = pathname.split('.');
                 const lastKey = keys.pop();
                 const lastObj = keys.reduce(
@@ -315,6 +317,21 @@ const assignDataToDocPostForReplace = (schema, doc, data) => {
             }
         }
     });
+
+    // Assign whole top-level nested objects (plain nested paths) sent in the
+    // payload. mongoose's eachPath only reports leaf paths for such objects
+    // (like 'device.location.id'), so without this the whole sub-object
+    // would never be assigned and would be dropped on save.
+    Object.keys(schema.nested || {}).forEach(pathname => {
+        if (
+            !pathname.includes('.') &&
+            data[pathname] !== undefined &&
+            schema.paths[pathname] === undefined
+        ) {
+            doc[pathname] = data[pathname];
+        }
+    });
+
     return doc;
 };
 
