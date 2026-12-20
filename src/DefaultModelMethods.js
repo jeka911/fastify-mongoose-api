@@ -202,6 +202,9 @@ class DefaultModelMethods {
         // 2 - run toObject processing updaing deeper objects with their .apiValues() results
 
         const transform = (doc, ret) => {
+            // The top-level document has no __api (only models do), so we
+            // cannot rely on doc.__api. Instead, check if this is the root
+            // document being serialized (this) or a nested/embedded one.
             if (doc === this) {
                 if (modelNameField) {
                     ret[modelNameField] = doc.constructor.modelName;
@@ -209,25 +212,32 @@ class DefaultModelMethods {
                 return ret;
             } else {
                 areThereDeepObjects = true;
-
-                const deeperApiValues = doc.apiValues(request);
-                if (typeof deeperApiValues?.then === 'function') {
-                    deepObjectsPromisesArray.push(
-                        deeperApiValues.then(res => {
-                            if (modelNameField) {
-                                res[modelNameField] = doc.constructor.modelName;
-                            }
-                            deepObjectsPromisesResults[doc.id] = res;
-                        })
-                    );
-                } else {
-                    if (modelNameField) {
-                        deeperApiValues[modelNameField] =
-                            doc.constructor.modelName;
+                // Only call apiValues if the nested document has the method
+                if (doc && typeof doc.apiValues === 'function') {
+                    const deeperApiValues = doc.apiValues(request);
+                    if (typeof deeperApiValues?.then === 'function') {
+                        deepObjectsPromisesArray.push(
+                            deeperApiValues.then(res => {
+                                if (modelNameField) {
+                                    res[modelNameField] =
+                                        doc.constructor.modelName;
+                                }
+                                deepObjectsPromisesResults[doc.id] = res;
+                            })
+                        );
+                    } else {
+                        if (modelNameField) {
+                            deeperApiValues[modelNameField] =
+                                doc.constructor.modelName;
+                        }
+                        deepObjectsPromisesResults[doc.id] = deeperApiValues;
                     }
-                    deepObjectsPromisesResults[doc.id] = deeperApiValues;
+                    return null; // to be covered later
+                } else {
+                    // Nested object without apiValues (e.g. plain subdocument or POJO)
+                    // Just return the transformed result as-is
+                    return ret;
                 }
-                return null; // to be covered later
             }
         };
 
